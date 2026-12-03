@@ -1,41 +1,69 @@
-// src/ui.ts — Router: resolves the current URL hash into a View
+// src/ui.ts — Lightweight URL-hash router supporting v1 (0x01..0x05) & v2 (0x11..0x15)
 
-import { decodePayload } from './encoding.ts';
-import { toBase64url } from './encoding.ts';
+import {
+  MODE_PWD_V1,
+  MODE_P256_V1,
+  MODE_INVITE_V1,
+  MODE_CHUNK_PWD_V1,
+  MODE_CHUNK_P256_V1,
+  MODE_PWD_V2,
+  MODE_X25519_V2,
+  MODE_XWING_V2,
+  MODE_PSK_V2,
+  MODE_INVITE_V2,
+  MODE_DENIABLE_V2,
+  decodePayload,
+  toBase64url,
+} from './encoding.ts';
+
+export type TabName = 'compose' | 'decrypt' | 'contacts' | 'keys';
+
+export type DecryptMode =
+  | typeof MODE_PWD_V1
+  | typeof MODE_P256_V1
+  | typeof MODE_CHUNK_PWD_V1
+  | typeof MODE_CHUNK_P256_V1
+  | typeof MODE_PWD_V2
+  | typeof MODE_X25519_V2
+  | typeof MODE_XWING_V2
+  | typeof MODE_PSK_V2
+  | typeof MODE_DENIABLE_V2;
 
 export type View =
-  | { kind: 'compose' }
-  | { kind: 'decrypt-password'; fragment: string }
-  | { kind: 'decrypt-passkey'; fragment: string }
+  | { kind: 'tab'; tab: TabName }
+  | { kind: 'decrypt'; mode: DecryptMode; fragment: string }
   | { kind: 'add-contact'; pubkey: string; label: string }
-  | { kind: 'decrypt-chunk-password'; fragment: string }
-  | { kind: 'decrypt-chunk-passkey'; fragment: string };
+  | { kind: 'add-contact-v2'; fragment: string };
 
-export function resolveView(): View {
-  const hash = location.hash.slice(1);
-  if (!hash) return { kind: 'compose' };
+export function resolveView(hashOverride?: string): View {
+  const hash = (hashOverride ?? location.hash).replace(/^#/, '');
+  if (!hash) return { kind: 'tab', tab: 'compose' };
 
   try {
     const { mode, parts } = decodePayload(hash);
     switch (mode) {
-      case 0x01:
-        return { kind: 'decrypt-password', fragment: hash };
-      case 0x02:
-        return { kind: 'decrypt-passkey', fragment: hash };
-      case 0x04:
-        return { kind: 'decrypt-chunk-password', fragment: hash };
-      case 0x05:
-        return { kind: 'decrypt-chunk-passkey', fragment: hash };
-      case 0x03: {
+      case MODE_PWD_V1:
+      case MODE_P256_V1:
+      case MODE_CHUNK_PWD_V1:
+      case MODE_CHUNK_P256_V1:
+      case MODE_PWD_V2:
+      case MODE_X25519_V2:
+      case MODE_XWING_V2:
+      case MODE_PSK_V2:
+      case MODE_DENIABLE_V2:
+        return { kind: 'decrypt', mode: mode as DecryptMode, fragment: hash };
+      case MODE_INVITE_V1: {
         const pubkeyBytes = parts[0];
         const label = new TextDecoder().decode(parts[1]);
         const pubkey = toBase64url(pubkeyBytes);
         return { kind: 'add-contact', pubkey, label };
       }
+      case MODE_INVITE_V2:
+        return { kind: 'add-contact-v2', fragment: hash };
       default:
-        return { kind: 'compose' };
+        return { kind: 'tab', tab: 'compose' };
     }
   } catch {
-    return { kind: 'compose' };
+    return { kind: 'tab', tab: 'compose' };
   }
 }

@@ -8,16 +8,19 @@
   },
   "scripts": {
     "build": "bash build.sh",
-    "dev": "npx esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist --target=es2022 --watch --servedir=dist",
-    "check": "npx tsc --noEmit",
-    "test": "bash -c 'mkdir -p dist/tests && for f in tests/*.test.ts; do npx esbuild \"$f\" --bundle --outfile=\"dist/tests/$(basename \"$f\" .ts).js\" --platform=node --format=esm --external:node:test --external:node:assert; done && node --test dist/tests/*.test.js'"
+    "build:single": "bash build-single.sh",
+    "dev": "esbuild src/main.ts --bundle --splitting --format=esm --outdir=dist --target=es2022 --charset=utf8 --watch --serve=localhost:8000 --servedir=dist",
+    "check": "tsc --noEmit",
+    "test": "bash -c 'mkdir -p dist/tests && for f in tests/*.test.ts; do ./node_modules/.bin/esbuild \"$f\" --bundle --outfile=\"dist/tests/$(basename \"$f\" .ts).js\" --platform=node --format=esm --external:node:test --external:node:assert; done && node --test dist/tests/*.test.js'"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "devDependencies": {
+    "@noble/post-quantum": "^0.7.1",
     "esbuild": "^0.27.4",
+    "qr": "^0.7.2",
     "typescript": "^5.9.3"
   }
 }

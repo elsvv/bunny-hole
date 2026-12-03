@@ -8,6 +8,7 @@ export interface StoredChunk {
   chunkIndex: number;
   totalChunks: number;
   mimeType: string;
+  fileName?: string;
   data: Uint8Array;
   storedAt: string;      // ISO date
 }
@@ -44,6 +45,7 @@ export async function saveChunk(chunk: {
   chunkIndex: number;
   totalChunks: number;
   mimeType: string;
+  fileName?: string;
   data: Uint8Array;
 }): Promise<void> {
   const groupId = toBase64url(chunk.groupId);
@@ -54,6 +56,7 @@ export async function saveChunk(chunk: {
     chunkIndex: chunk.chunkIndex,
     totalChunks: chunk.totalChunks,
     mimeType: chunk.mimeType,
+    fileName: chunk.fileName,
     data: chunk.data,
     storedAt: new Date().toISOString(),
   };
@@ -96,7 +99,9 @@ export async function isComplete(groupId: string): Promise<boolean> {
   return total > 0 && have === total;
 }
 
-export async function assembleFile(groupId: string): Promise<{ blob: Blob; mimeType: string } | null> {
+export async function assembleFile(
+  groupId: string,
+): Promise<{ blob: Blob; mimeType: string; fileName?: string } | null> {
   const chunks = await getChunks(groupId);
   if (chunks.length === 0) return null;
   const total = chunks[0].totalChunks;
@@ -120,7 +125,8 @@ export async function assembleFile(groupId: string): Promise<{ blob: Blob; mimeT
   }
 
   const mimeType = chunks[0].mimeType;
-  return { blob: new Blob([assembled], { type: mimeType }), mimeType };
+  const fileName = chunks.find(c => c.fileName)?.fileName;
+  return { blob: new Blob([assembled], { type: mimeType }), mimeType, fileName };
 }
 
 export async function clearGroup(groupId: string): Promise<void> {
@@ -156,4 +162,47 @@ export async function cleanOldChunks(): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+export interface PendingGroupSummary {
+  groupId: string;
+  mimeType: string;
+  have: number;
+  total: number;
+  missing: number[];
+}
+
+export async function listPendingGroups(): Promise<PendingGroupSummary[]> {
+  const db = await getDB();
+  const all = await new Promise<StoredChunk[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const req = tx.objectStore(STORE_NAME).getAll();
+    req.onsuccess = () => resolve(req.result as StoredChunk[]);
+    req.onerror = () => reject(req.error);
+  });
+
+  const byGroup = new Map<string, StoredChunk[]>();
+  for (const c of all) {
+    const list = byGroup.get(c.groupId) || [];
+    list.push(c);
+    byGroup.set(c.groupId, list);
+  }
+
+  const summaries: PendingGroupSummary[] = [];
+  for (const [groupId, chunks] of byGroup.entries()) {
+    const total = chunks[0].totalChunks;
+    const haveSet = new Set(chunks.map(c => c.chunkIndex));
+    const missing: number[] = [];
+    for (let i = 0; i < total; i++) {
+      if (!haveSet.has(i)) missing.push(i);
+    }
+    summaries.push({
+      groupId,
+      mimeType: chunks[0].mimeType,
+      have: haveSet.size,
+      total,
+      missing,
+    });
+  }
+  return summaries;
 }

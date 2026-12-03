@@ -80,3 +80,31 @@ export async function getPrfSecret(credentialId: string): Promise<Uint8Array> {
   }
   return new Uint8Array(prfResult);
 }
+
+/** Discover an existing synced Passkey without needing a stored credentialId. */
+export async function discoverPrfSecret(): Promise<{ credentialId: string; secret: Uint8Array }> {
+  const challenge = crypto.getRandomValues(new Uint8Array(32));
+  const assertion = await navigator.credentials.get({
+    publicKey: {
+      challenge,
+      rpId: getRpId(),
+      userVerification: 'required',
+      extensions: {
+        prf: { eval: { first: PRF_SALT } },
+      } as any,
+    },
+  }) as PublicKeyCredential;
+
+  const extResults = assertion.getClientExtensionResults() as any;
+  const prfResult = extResults.prf?.results?.first;
+  if (!prfResult || !(prfResult instanceof ArrayBuffer) || prfResult.byteLength !== 32) {
+    throw new Error('PRF extension not available or returned unexpected output');
+  }
+
+  const rawId = new Uint8Array(assertion.rawId);
+  let credentialId = '';
+  for (let i = 0; i < rawId.length; i++) credentialId += String.fromCharCode(rawId[i]);
+  credentialId = btoa(credentialId).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+  return { credentialId, secret: new Uint8Array(prfResult) };
+}
